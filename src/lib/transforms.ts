@@ -442,11 +442,12 @@ export interface Transform {
   apply: (text: string) => string;
 }
 
-export const transformGroups: Array<{ id: TransformGroup; title: string }> = [
-  { id: "case", title: "Change case" },
-  { id: "code", title: "Code case" },
-  { id: "cleanup", title: "Clean up" },
-  { id: "lines", title: "Lines" },
+/** shortTitle is used where space is tight, such as the mobile toolbar. */
+export const transformGroups: Array<{ id: TransformGroup; title: string; shortTitle: string }> = [
+  { id: "case", title: "Change case", shortTitle: "Case" },
+  { id: "code", title: "Code case", shortTitle: "Code" },
+  { id: "cleanup", title: "Clean up", shortTitle: "Clean up" },
+  { id: "lines", title: "Lines", shortTitle: "Lines" },
 ];
 
 export const transforms: Transform[] = [
