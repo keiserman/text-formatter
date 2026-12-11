@@ -2,7 +2,7 @@
 
 A fast, accessible text formatter that runs entirely in your browser.
 
-[View site](https://ke-text-tools.netlify.app/)
+[View site](https://ke-text.vercel.app/)
 
 ## Tools
 
