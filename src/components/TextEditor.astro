@@ -1,0 +1,231 @@
+---
+import { transforms } from "../lib/transforms";
+
+const groups = [
+  { id: "case", title: "Change case" },
+  { id: "cleanup", title: "Clean up" },
+] as const;
+---
+
+<section
+  class="grid gap-5 rounded-xl border border-zinc-200 bg-white p-4 shadow-sm sm:p-6"
+  data-editor
+>
+  <div class="grid gap-2">
+    <div class="flex items-end justify-between gap-2">
+      <label for="text-input" class="text-sm font-medium text-zinc-700">Your text</label>
+      <div class="flex gap-1" role="group" aria-label="History">
+        <button type="button" class="btn btn-ghost" data-undo disabled aria-keyshortcuts="Control+Z Meta+Z">
+          <svg aria-hidden="true" class="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 4.5 4 8l3.5 3.5"/><path d="M4 8h8a4 4 0 0 1 0 8H9"/></svg>
+          Undo
+        </button>
+        <button type="button" class="btn btn-ghost" data-redo disabled aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y">
+          <svg aria-hidden="true" class="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4.5 16 8l-3.5 3.5"/><path d="M16 8H8a4 4 0 0 0 0 8h3"/></svg>
+          Redo
+        </button>
+      </div>
+    </div>
+
+    <textarea
+      id="text-input"
+      class="min-h-64 w-full resize-y rounded-lg border border-zinc-300 p-3 leading-relaxed shadow-xs placeholder:text-zinc-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 focus:outline-none"
+      placeholder="Type or paste your text here"
+      spellcheck="true"
+      aria-describedby="text-stats"></textarea>
+
+    <p id="text-stats" class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-zinc-500 tabular-nums" data-stats>
+      <span><span data-stat="characters">0</span> characters</span>
+      <span><span data-stat="words">0</span> words</span>
+      <span><span data-stat="lines">0</span> lines</span>
+      <span><span data-stat="readingMinutes">0</span> min read</span>
+    </p>
+  </div>
+
+  {
+    groups.map((group) => (
+      <div role="group" aria-labelledby={`group-${group.id}`}>
+        <h2 id={`group-${group.id}`} class="tool-group-title">
+          {group.title}
+        </h2>
+        <div class="flex flex-wrap gap-2">
+          {transforms
+            .filter((t) => t.group === group.id)
+            .map((t) => (
+              <button type="button" class="btn" data-transform={t.id} title={t.description}>
+                {t.label}
+              </button>
+            ))}
+        </div>
+      </div>
+    ))
+  }
+
+  <div class="grid grid-cols-[1fr_auto] gap-2 border-t border-zinc-100 pt-5">
+    <button type="button" class="btn btn-primary py-2" data-copy disabled>Copy text</button>
+    <button type="button" class="btn py-2" data-clear disabled>Clear</button>
+  </div>
+
+  <p class="sr-only" role="status" aria-live="polite" data-announcer></p>
+  <div
+    class="pointer-events-none fixed bottom-6 left-1/2 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 translate-y-2 rounded-lg bg-zinc-900 px-4 py-2 text-center text-sm text-white opacity-0 shadow-lg transition duration-200"
+    aria-hidden="true"
+    data-toast
+  >
+  </div>
+</section>
+
+<script>
+  import { transformsById } from "../lib/transforms";
+  import { History, type Snapshot } from "../lib/history";
+  import { getStats, type TextStats } from "../lib/stats";
+
+  const root = document.querySelector<HTMLElement>("[data-editor]")!;
+  const textarea = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const undoButton = root.querySelector<HTMLButtonElement>("[data-undo]")!;
+  const redoButton = root.querySelector<HTMLButtonElement>("[data-redo]")!;
+  const copyButton = root.querySelector<HTMLButtonElement>("[data-copy]")!;
+  const clearButton = root.querySelector<HTMLButtonElement>("[data-clear]")!;
+  const announcer = root.querySelector<HTMLElement>("[data-announcer]")!;
+  const toast = root.querySelector<HTMLElement>("[data-toast]")!;
+  const statEls = root.querySelectorAll<HTMLElement>("[data-stat]");
+
+  const history = new History();
+  const numberFormat = new Intl.NumberFormat();
+
+  /** Editor state as of the last input or programmatic change. */
+  let lastState = snapshot();
+  /** While typing, keystrokes are grouped into one undo step until a pause. */
+  let typingTimer: number | undefined;
+
+  function snapshot(): Snapshot {
+    return {
+      value: textarea.value,
+      selectionStart: textarea.selectionStart,
+      selectionEnd: textarea.selectionEnd,
+    };
+  }
+
+  function endTypingGroup() {
+    if (typingTimer !== undefined) {
+      clearTimeout(typingTimer);
+      typingTimer = undefined;
+    }
+  }
+
+  function restore(state: Snapshot) {
+    textarea.value = state.value;
+    textarea.setSelectionRange(state.selectionStart, state.selectionEnd);
+    lastState = snapshot();
+    refresh();
+  }
+
+  function refresh() {
+    const stats = getStats(textarea.value);
+    statEls.forEach((el) => {
+      el.textContent = numberFormat.format(stats[el.dataset.stat as keyof TextStats]);
+    });
+    const empty = textarea.value.length === 0;
+    copyButton.disabled = empty;
+    clearButton.disabled = empty;
+    undoButton.disabled = !history.canUndo;
+    redoButton.disabled = !history.canRedo;
+  }
+
+  let toastTimer: number | undefined;
+  function notify(message: string, { visual = false } = {}) {
+    // Clear first so screen readers repeat identical messages.
+    announcer.textContent = "";
+    requestAnimationFrame(() => (announcer.textContent = message));
+    if (!visual) return;
+    toast.textContent = message;
+    toast.classList.remove("opacity-0", "translate-y-2");
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.add("opacity-0", "translate-y-2"), 1800);
+  }
+
+  /** Replace the whole text as one undoable step. */
+  function setText(value: string) {
+    endTypingGroup();
+    if (value === textarea.value) return false;
+    history.record(lastState);
+    textarea.value = value;
+    lastState = snapshot();
+    refresh();
+    return true;
+  }
+
+  function undo() {
+    endTypingGroup();
+    const state = history.undo(snapshot());
+    if (state) {
+      restore(state);
+      notify("Undone");
+    }
+  }
+
+  function redo() {
+    endTypingGroup();
+    const state = history.redo(snapshot());
+    if (state) {
+      restore(state);
+      notify("Redone");
+    }
+  }
+
+  textarea.addEventListener("input", () => {
+    if (typingTimer === undefined) history.record(lastState);
+    clearTimeout(typingTimer);
+    typingTimer = window.setTimeout(() => (typingTimer = undefined), 800);
+    lastState = snapshot();
+    refresh();
+  });
+
+  // Keep the remembered cursor position current so undo puts it back.
+  document.addEventListener("selectionchange", () => {
+    if (document.activeElement === textarea) lastState = snapshot();
+  });
+
+  root.addEventListener("click", (event) => {
+    const button = (event.target as Element).closest<HTMLButtonElement>("[data-transform]");
+    if (!button) return;
+    const transform = transformsById.get(button.dataset.transform!);
+    if (!transform) return;
+    const changed = setText(transform.apply(textarea.value));
+    notify(changed ? `Applied ${transform.label}` : `${transform.label}: no changes`);
+  });
+
+  undoButton.addEventListener("click", undo);
+  redoButton.addEventListener("click", redo);
+
+  document.addEventListener("keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+    const target = event.target as HTMLElement;
+    if (target !== textarea && target.closest("input, textarea, [contenteditable]")) return;
+    const key = event.key.toLowerCase();
+    if (key === "z" && !event.shiftKey) {
+      event.preventDefault();
+      undo();
+    } else if ((key === "z" && event.shiftKey) || (key === "y" && event.ctrlKey)) {
+      event.preventDefault();
+      redo();
+    }
+  });
+
+  copyButton.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(textarea.value);
+      notify("Copied to clipboard", { visual: true });
+    } catch {
+      // Older browsers or insecure contexts: fall back to a manual selection.
+      textarea.select();
+      notify("Couldn’t copy automatically. Text is selected: press Ctrl+C or ⌘C.", { visual: true });
+    }
+  });
+
+  clearButton.addEventListener("click", () => {
+    if (setText("")) notify("Text cleared. Press Undo to bring it back.", { visual: true });
+    textarea.focus();
+  });
+
+  refresh();
+</script>

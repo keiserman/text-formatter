@@ -1,12 +1,19 @@
 ---
 import Layout from "../layouts/Layout.astro";
-import TextConverter from "../components/TextConverter.astro";
+import TextEditor from "../components/TextEditor.astro";
 ---
 
-<Layout title="Text Formatter">
-  <main>
-    <div class="h-screen flex items-center justify-center bg-zinc-100 px-4">
-      <TextConverter />
-    </div>
+<Layout
+  title="Text Formatter: change case and clean up text"
+  description="Convert text to sentence case, title case, UPPER CASE and more, or remove line breaks, extra spaces and dashes. Runs entirely in your browser."
+>
+  <main class="mx-auto w-full max-w-3xl px-4 py-8 sm:py-14">
+    <header class="mb-6">
+      <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Text Formatter</h1>
+      <p class="mt-1 text-zinc-600">
+        Change case and clean up text. Everything runs in your browser.
+      </p>
+    </header>
+    <TextEditor />
   </main>
 </Layout>

@@ -1,11 +1,11 @@
 // @ts-check
 import { defineConfig } from "astro/config";
-
-import tailwind from "@astrojs/tailwind";
-
-import alpinejs from "@astrojs/alpinejs";
+import tailwindcss from "@tailwindcss/vite";
 
 // https://astro.build/config
 export default defineConfig({
-  integrations: [tailwind(), alpinejs()],
+  site: "https://ke-text-tools.netlify.app",
+  vite: {
+    plugins: [tailwindcss()],
+  },
 });

@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm font-medium text-zinc-800 shadow-xs transition-colors;
+    @apply hover:bg-zinc-50 active:bg-zinc-100;
+    @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600;
+    @apply disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white;
+  }
+
+  .btn-primary {
+    @apply border-emerald-700 bg-emerald-700 text-white hover:bg-emerald-800 active:bg-emerald-900 disabled:hover:bg-emerald-700;
+  }
+
+  .btn-ghost {
+    @apply border-transparent bg-transparent shadow-none hover:bg-zinc-100 disabled:hover:bg-transparent;
+  }
+
+  .tool-group-title {
+    @apply mb-2 text-xs font-semibold tracking-wide text-zinc-500 uppercase;
+  }
+}
