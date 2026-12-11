@@ -19,12 +19,21 @@ import { transformGroups, transforms } from "../lib/transforms";
       </div>
     </div>
 
-    <textarea
-      id="text-input"
-      class="min-h-64 w-full resize-y rounded-lg border border-zinc-300 bg-white p-3 leading-relaxed shadow-xs placeholder:text-zinc-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 focus:outline-none lg:h-[calc(100dvh-20rem)] dark:border-zinc-700 dark:bg-zinc-950 dark:placeholder:text-zinc-500"
-      placeholder="Type or paste your text here"
-      spellcheck="true"
-      aria-describedby="text-stats text-selection"></textarea>
+    <!-- The mirror sits behind the transparent textarea and draws find highlights. -->
+    <div class="relative rounded-lg bg-white dark:bg-zinc-950">
+      <div
+        class="editor-text editor-mirror pointer-events-none absolute inset-0 overflow-hidden rounded-lg border border-transparent p-3 leading-relaxed text-transparent"
+        aria-hidden="true"
+        data-mirror
+      >
+      </div>
+      <textarea
+        id="text-input"
+        class="editor-text relative block min-h-64 w-full resize-y rounded-lg border border-zinc-300 bg-transparent p-3 leading-relaxed shadow-xs placeholder:text-zinc-400 focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 focus:outline-none lg:h-[calc(100dvh-20rem)] dark:border-zinc-700 dark:placeholder:text-zinc-500"
+        placeholder="Type or paste your text here"
+        spellcheck="true"
+        aria-describedby="text-stats text-selection"></textarea>
+    </div>
 
     <div
       id="text-selection"
@@ -91,14 +100,22 @@ import { transformGroups, transforms } from "../lib/transforms";
 
     <section class="card grid gap-3" aria-labelledby="find-title">
       <h2 id="find-title" class="tool-group-title mb-0">Find and replace</h2>
-      <label class="grid gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-        Find
-        <input class="field" data-find autocomplete="off" spellcheck="false" aria-describedby="find-status" />
-      </label>
-      <label class="grid gap-1 text-xs font-medium text-zinc-600 dark:text-zinc-400">
-        Replace with
-        <input class="field" data-replace autocomplete="off" spellcheck="false" />
-      </label>
+      <div class="grid gap-1">
+        <label for="find-input" class="text-xs font-medium text-zinc-600 dark:text-zinc-400">Find</label>
+        <div class="flex gap-1">
+          <input id="find-input" class="field" data-find autocomplete="off" spellcheck="false" aria-describedby="find-status" aria-keyshortcuts="Enter Shift+Enter" />
+          <button type="button" class="btn px-2" data-find-prev disabled aria-label="Previous match" title="Previous match (Shift+Enter)">
+            <svg aria-hidden="true" class="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 5-5 5 5"/></svg>
+          </button>
+          <button type="button" class="btn px-2" data-find-next disabled aria-label="Next match" title="Next match (Enter)">
+            <svg aria-hidden="true" class="size-4" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7.5 5 5 5-5"/></svg>
+          </button>
+        </div>
+      </div>
+      <div class="grid gap-1">
+        <label for="replace-input" class="text-xs font-medium text-zinc-600 dark:text-zinc-400">Replace with</label>
+        <input id="replace-input" class="field" data-replace autocomplete="off" spellcheck="false" aria-keyshortcuts="Enter" />
+      </div>
       <div class="flex flex-wrap gap-x-4 gap-y-2">
         <label class="check"><input type="checkbox" data-find-option="matchCase" /> Match case</label>
         <label class="check"><input type="checkbox" data-find-option="wholeWord" /> Whole word</label>
@@ -180,7 +197,7 @@ import { transformGroups, transforms } from "../lib/transforms";
 
 <script>
   import { transformsById, slugify, wrapLines } from "../lib/transforms";
-  import { buildPattern, countMatches, replaceAll, type FindOptions } from "../lib/find";
+  import { buildPattern, findMatches, replaceAll, type FindOptions } from "../lib/find";
   import { History, type Snapshot } from "../lib/history";
   import { getStats, type TextStats } from "../lib/stats";
 
@@ -208,6 +225,9 @@ import { transformGroups, transforms } from "../lib/transforms";
   const findStatus = $("[data-find-status]");
   const replaceAllButton = $<HTMLButtonElement>("[data-replace-all]");
   const findOptionEls = root.querySelectorAll<HTMLInputElement>("[data-find-option]");
+  const findPrevButton = $<HTMLButtonElement>("[data-find-prev]");
+  const findNextButton = $<HTMLButtonElement>("[data-find-next]");
+  const mirror = $("[data-mirror]");
 
   const history = new History();
   const numberFormat = new Intl.NumberFormat();
@@ -441,25 +461,105 @@ import { transformGroups, transforms } from "../lib/transforms";
     return options;
   }
 
+  /** Matches in the text (absolute offsets) and which one is "current", if any. */
+  let matches: Array<[number, number]> = [];
+  let currentMatch = -1;
+  let lastQueryKey = "";
+  let lastFindKey = "";
+
   function refreshFind() {
-    const pattern = buildPattern(findInput.value, findOptions());
-    replaceAllButton.disabled = true;
-    findStatus.classList.toggle("text-red-700", pattern?.ok === false);
-    findStatus.classList.toggle("dark:text-red-400", pattern?.ok === false);
-    if (!pattern) {
-      findStatus.textContent = "Type something to find.";
-      return;
-    }
-    if (!pattern.ok) {
-      findStatus.textContent = pattern.error;
-      return;
-    }
+    const options = findOptions();
+    const pattern = buildPattern(findInput.value, options);
     const { start, end, isSelection } = targetRange();
-    const count = countMatches(textarea.value.slice(start, end), pattern.regex);
+
+    // Caret moves fire this constantly; skip work when nothing relevant changed.
+    const queryKey = JSON.stringify([findInput.value, options]);
+    const key = `${queryKey}|${start}|${end}|${textarea.value}`;
+    if (key === lastFindKey) return;
+    const queryChanged = queryKey !== lastQueryKey;
+    lastQueryKey = queryKey;
+    lastFindKey = key;
+
+    matches = pattern?.ok
+      ? findMatches(textarea.value.slice(start, end), pattern.regex).map(([a, b]) => [a + start, b + start])
+      : [];
+    if (queryChanged || matches.length === 0) currentMatch = -1;
+    else currentMatch = Math.min(currentMatch, matches.length - 1);
+
+    const error = pattern?.ok === false;
+    findStatus.classList.toggle("text-red-700", error);
+    findStatus.classList.toggle("dark:text-red-400", error);
+    replaceAllButton.disabled = findPrevButton.disabled = findNextButton.disabled = matches.length === 0;
+
+    if (!pattern) findStatus.textContent = "Type something to find.";
+    else if (!pattern.ok) findStatus.textContent = pattern.error;
+    else updateFindStatus(isSelection);
+    renderHighlights();
+  }
+
+  function updateFindStatus(isSelection = targetRange().isSelection) {
+    const n = matches.length;
     const where = isSelection ? " in the selection" : "";
-    findStatus.textContent =
-      count === 0 ? `No matches${where}` : `${numberFormat.format(count)} ${count === 1 ? "match" : "matches"}${where}`;
-    replaceAllButton.disabled = count === 0;
+    if (n === 0) findStatus.textContent = `No matches${where}`;
+    else if (currentMatch >= 0)
+      findStatus.textContent = `${numberFormat.format(currentMatch + 1)} of ${numberFormat.format(n)}${where}`;
+    else findStatus.textContent = `${numberFormat.format(n)} ${n === 1 ? "match" : "matches"}${where}`;
+  }
+
+  const escapeHtml = (text: string) =>
+    text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+  function renderHighlights() {
+    if (matches.length === 0) {
+      if (mirror.firstChild) mirror.textContent = "";
+      return;
+    }
+    const value = textarea.value;
+    let html = "";
+    let last = 0;
+    matches.forEach(([a, b], i) => {
+      html += escapeHtml(value.slice(last, a));
+      html += `<mark${i === currentMatch ? ' class="is-current"' : ""}>${escapeHtml(value.slice(a, b))}</mark>`;
+      last = b;
+    });
+    // A trailing space makes a final empty line take up height, as it does in the textarea.
+    mirror.innerHTML = html + escapeHtml(value.slice(last)) + " ";
+    syncMirror();
+  }
+
+  /** Keep the mirror's scroll position and text width identical to the textarea's. */
+  function syncMirror() {
+    const scrollbar = textarea.offsetWidth - textarea.clientWidth - 2; // minus the 1px borders
+    mirror.style.paddingRight = `calc(0.75rem + ${Math.max(0, scrollbar)}px)`;
+    mirror.scrollTop = textarea.scrollTop;
+    mirror.scrollLeft = textarea.scrollLeft;
+  }
+
+  textarea.addEventListener("scroll", syncMirror);
+  new ResizeObserver(syncMirror).observe(textarea);
+
+  /** Move to the next (1) or previous (-1) match and scroll it into view. */
+  function stepMatch(direction: 1 | -1) {
+    if (matches.length === 0) return;
+    if (currentMatch < 0) {
+      // Start from the caret, so "next" finds the first match after it.
+      const caret = textarea.selectionEnd;
+      const after = matches.findIndex(([a]) => a >= caret);
+      currentMatch = direction === 1 ? Math.max(after, 0) : (after <= 0 ? matches.length : after) - 1;
+    } else {
+      currentMatch = (currentMatch + direction + matches.length) % matches.length;
+    }
+    updateFindStatus();
+    renderHighlights();
+    const mark = mirror.querySelector<HTMLElement>("mark.is-current");
+    if (mark) {
+      const top = mark.offsetTop;
+      const visible = top >= textarea.scrollTop && top + mark.offsetHeight <= textarea.scrollTop + textarea.clientHeight;
+      if (!visible) {
+        textarea.scrollTop = top - textarea.clientHeight / 3;
+        syncMirror();
+      }
+    }
   }
 
   function doReplaceAll() {
@@ -476,14 +576,19 @@ import { transformGroups, transforms } from "../lib/transforms";
   findInput.addEventListener("input", refreshFind);
   findOptionEls.forEach((el) => el.addEventListener("change", refreshFind));
   replaceAllButton.addEventListener("click", doReplaceAll);
-  for (const input of [findInput, replaceInput]) {
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        doReplaceAll();
-      }
-    });
-  }
+  findNextButton.addEventListener("click", () => stepMatch(1));
+  findPrevButton.addEventListener("click", () => stepMatch(-1));
+  // Enter in Find steps through matches; Enter in Replace replaces them all.
+  findInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    stepMatch(event.shiftKey ? -1 : 1);
+  });
+  replaceInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    doReplaceAll();
+  });
 
   /* ---------------- Copy, download, clear ---------------- */
 

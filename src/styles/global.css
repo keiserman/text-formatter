@@ -46,6 +46,22 @@
     @apply inline-flex cursor-pointer items-center gap-1.5 text-sm text-zinc-700 select-none dark:text-zinc-300;
   }
 
+  /* The textarea and its highlight mirror must wrap text identically. */
+  .editor-text {
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    word-break: normal;
+    tab-size: 4;
+  }
+
+  .editor-mirror mark {
+    @apply rounded-[3px] bg-amber-200 text-transparent dark:bg-amber-400/35;
+  }
+
+  .editor-mirror mark.is-current {
+    @apply bg-orange-400 dark:bg-orange-500/70;
+  }
+
   .check input {
     @apply size-4 accent-emerald-700;
   }

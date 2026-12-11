@@ -49,6 +49,17 @@ function friendlyError(message: string): string {
   return `Invalid pattern: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`;
 }
 
+/** Start and end offsets of every match. */
+export function findMatches(text: string, regex: RegExp): Array<[number, number]> {
+  regex.lastIndex = 0;
+  const matches: Array<[number, number]> = [];
+  for (let m = regex.exec(text); m; m = regex.exec(text)) {
+    matches.push([m.index, m.index + m[0].length]);
+  }
+  regex.lastIndex = 0;
+  return matches;
+}
+
 export function countMatches(text: string, regex: RegExp): number {
   regex.lastIndex = 0;
   let count = 0;

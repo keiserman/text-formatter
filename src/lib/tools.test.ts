@@ -21,7 +21,7 @@ import {
   trimLines,
   wrapLines,
 } from "./transforms";
-import { buildPattern, countMatches, replaceAll, type FindOptions } from "./find";
+import { buildPattern, countMatches, findMatches, replaceAll, type FindOptions } from "./find";
 
 describe("code case", () => {
   it("converts plain words", () => {
@@ -219,6 +219,11 @@ describe("find and replace", () => {
 
   it("accepts regexes that are only valid without Unicode mode", () => {
     expect(countMatches("a-b", pattern("a\\-b", { regex: true }))).toBe(1);
+  });
+
+  it("returns match positions", () => {
+    expect(findMatches("banana", pattern("an"))).toEqual([[1, 3], [3, 5]]);
+    expect(findMatches("none", pattern("x"))).toEqual([]);
   });
 
   it("reports invalid and empty-matching patterns", () => {
